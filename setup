@@ -1,0 +1,250 @@
+#!/bin/bash
+#
+# Package setup for Venus OS (Cerbo GX, Raspberry Pi, ...).
+#
+#   /data/<package>/setup             interactive
+#   /data/<package>/setup install     install / update, no prompts
+#   /data/<package>/setup uninstall   remove (configuration is kept)
+#
+# Works in two modes:
+#
+#   * SetupHelper installed (/data/SetupHelper): standard SetupHelper
+#     package. PackageManager (classic GUI) can install, update and
+#     reinstall it after a Venus OS update.
+#
+#   * no SetupHelper: the script installs the services itself and adds a
+#     block to /data/rc.local that runs "setup boot" at every start. After
+#     a Venus OS update /opt is new and the services are gone; the boot
+#     hook copies them back.
+#
+# The package name is the directory name. Every directory below services/
+# becomes a daemontools service of that name. The user configuration lives
+# in /data/setupOptions/<package>/config, because an update replaces the
+# package directory completely; the first install creates it from
+# config.default. Package specific steps go into packageHooks (optional,
+# bash functions preInstall, postInstall, postUninstall).
+#
+# This file is the same for every package; keep it generic. Variables
+# start with "pk" so they do not collide with SetupHelper's (rcLocal!).
+
+pkDir="$( cd "$(dirname "$0")" >/dev/null 2>&1 ; /bin/pwd -P )"
+pkName=$(basename "$pkDir")
+pkOptionsDir="/data/setupOptions/$pkName"
+pkConfigFile="$pkOptionsDir/config"
+pkRcLocal=/data/rc.local
+pkVenusServiceDir=/opt/victronenergy/service
+pkVersionFile="/etc/venus/installedVersion-$pkName"
+
+say () { echo "$pkName: $*"; [ -n "$pkLog" ] && echo "$(date '+%F %T') $*" >> "$pkLog"; }
+
+hook ()
+{
+    if declare -F "$1" > /dev/null; then
+        "$1"
+    fi
+}
+
+[ -f "$pkDir/packageHooks" ] && source "$pkDir/packageHooks"
+
+prepareFiles ()
+{
+    mkdir -p "$pkOptionsDir"
+    if [ ! -f "$pkConfigFile" ] && [ -f "$pkDir/config.default" ]; then
+        if [ -f "$pkDir/config" ]; then
+            say "taking over existing $pkDir/config"
+            cp "$pkDir/config" "$pkConfigFile"
+        else
+            say "creating $pkConfigFile from config.default"
+            cp "$pkDir/config.default" "$pkConfigFile"
+        fi
+    fi
+    # strip CRLF from shell files copied from Windows
+    local f
+    for f in "$pkDir"/setup "$pkDir"/packageHooks "$pkDir"/config.default \
+             "$pkConfigFile" "$pkDir"/services/*/run "$pkDir"/services/*/log/run; do
+        [ -f "$f" ] && grep -q $'\r' "$f" && sed -i 's/\r$//' "$f"
+    done
+    chmod +x "$pkDir"/*.py "$pkDir"/services/*/run "$pkDir"/services/*/log/run 2> /dev/null
+    for f in "$pkDir"/services/*/; do
+        [ -d "$f" ] && mkdir -p "/var/log/$(basename "$f")"
+    done
+}
+
+# removes rc.local lines and symlinks left by older install.sh scripts and
+# by the standalone mode of this script
+removeRcLocalHook ()
+{
+    if [ -f "$pkRcLocal" ] && grep -q "$pkName" "$pkRcLocal"; then
+        cp "$pkRcLocal" "$pkRcLocal.bak-$pkName"
+        sed "/# >>> $pkName >>>/,/# <<< $pkName <<</d" "$pkRcLocal" \
+            | grep -v -F "$pkName" > "$pkRcLocal.tmp"
+        mv "$pkRcLocal.tmp" "$pkRcLocal"
+        chmod +x "$pkRcLocal"
+        say "removed $pkName lines from $pkRcLocal"
+    fi
+}
+
+removeLegacySymlinks ()
+{
+    local svc link
+    for svc in "$pkName" $(ls "$pkDir/services" 2> /dev/null); do
+        for link in "/service/$svc" "$pkVenusServiceDir/$svc"; do
+            if [ -L "$link" ]; then
+                [ "$link" == "/service/$svc" ] && svc -dx "$link" 2> /dev/null
+                rm -f "$link"
+                say "removed symlink $link"
+            fi
+        done
+    done
+}
+
+# ---------------------------------------------------------------- standalone
+
+# the root file system (/opt) is read-only on most GX devices
+rootReadWrite ()
+{
+    if ! mount | grep ' / ' | grep -q '(rw'; then
+        if [ -x /opt/victronenergy/swupdate-scripts/remount-rw.sh ]; then
+            /opt/victronenergy/swupdate-scripts/remount-rw.sh
+        else
+            mount -o remount,rw /
+        fi
+    fi
+}
+
+standaloneInstallServices ()
+{
+    local d svc
+    rootReadWrite
+    for d in "$pkDir"/services/*/; do
+        [ -d "$d" ] || continue
+        svc=$(basename "$d")
+        rm -rf "$pkVenusServiceDir/$svc"
+        cp -R "$d" "$pkVenusServiceDir/$svc"
+        if [ -d "/service/$svc" ]; then
+            # running: refresh run files, then restart
+            cp -R "$d/." "/service/$svc/"
+            svc -t "/service/$svc" 2> /dev/null
+            [ -d "/service/$svc/log" ] && svc -t "/service/$svc/log" 2> /dev/null
+            say "service $svc updated and restarted"
+        elif [ -d /service ]; then
+            cp -R "$d" "/service/$svc"
+            say "service $svc installed"
+        fi
+    done
+}
+
+standaloneRemoveServices ()
+{
+    local d svc
+    rootReadWrite
+    for d in "$pkDir"/services/*/; do
+        [ -d "$d" ] || continue
+        svc=$(basename "$d")
+        if [ -d "/service/$svc" ]; then
+            svc -dx "/service/$svc" "/service/$svc/log" 2> /dev/null
+            sleep 1
+            rm -rf "/service/$svc"
+        fi
+        rm -rf "$pkVenusServiceDir/$svc"
+        say "service $svc removed"
+    done
+}
+
+addRcLocalHook ()
+{
+    removeRcLocalHook
+    [ -f "$pkRcLocal" ] || echo "#!/bin/sh" > "$pkRcLocal"
+    chmod +x "$pkRcLocal"
+    cat >> "$pkRcLocal" << EOF
+
+# >>> $pkName >>>
+# reinstalls $pkName after a Venus OS update (written by /data/$pkName/setup)
+[ -x /data/$pkName/setup ] && /data/$pkName/setup boot > /dev/null 2>&1
+# <<< $pkName <<<
+EOF
+    say "boot hook added to $pkRcLocal"
+}
+
+standaloneInstall ()
+{
+    hook preInstall
+    prepareFiles
+    removeLegacySymlinks
+    standaloneInstallServices
+    addRcLocalHook
+    hook postInstall
+    cp "$pkDir/version" "$pkVersionFile"
+    say "installed $(head -n 1 "$pkDir/version") (standalone, no SetupHelper)"
+}
+
+standaloneUninstall ()
+{
+    standaloneRemoveServices
+    removeLegacySymlinks
+    removeRcLocalHook
+    rm -f "$pkVersionFile"
+    hook postUninstall
+    say "uninstalled, configuration kept in $pkOptionsDir"
+}
+
+# ---------------------------------------------------------------- main
+
+# SETUP_STANDALONE=1 forces the standalone mode (tests on a device that
+# has SetupHelper)
+if [ ! -f /data/SetupHelper/HelperResources/IncludeHelpers ] || [ "$SETUP_STANDALONE" == 1 ]; then
+    pkLog="/data/log/$pkName-setup.log"
+    mkdir -p /data/log
+    action="$1"
+    case "$action" in
+        install|reinstall) standaloneInstall ;;
+        uninstall) standaloneUninstall ;;
+        boot)
+            # after a Venus OS update: services are missing in /opt
+            if [ ! -f "$pkVersionFile" ] || ! cmp -s "$pkVersionFile" "$pkDir/version"; then
+                standaloneInstall
+            fi ;;
+        "")
+            echo "$pkName $(head -n 1 "$pkDir/version"), SetupHelper not installed"
+            /bin/echo -n "Install (i), uninstall (u) or quit (q)? "
+            read answer
+            case "$answer" in
+                [iI]*) standaloneInstall ;;
+                [uU]*) standaloneUninstall ;;
+            esac ;;
+        *) echo "usage: $0 [install|uninstall]"; exit 1 ;;
+    esac
+    exit 0
+fi
+
+# ---------------------------------------------------------------- SetupHelper
+
+# "boot" comes from a standalone hook written before SetupHelper was
+# installed; SetupHelper takes over from here
+if [ "$1" == "boot" ]; then
+    exit 0
+fi
+
+#### following line incorporates helper resources into this script
+source "/data/SetupHelper/HelperResources/IncludeHelpers"
+#### end of lines to include helper resources
+
+if [ $scriptAction == 'NONE' ] ; then
+    standardActionPrompt
+fi
+
+if [ $scriptAction == 'INSTALL' ] ; then
+    hook preInstall
+    prepareFiles
+    removeLegacySymlinks
+    removeRcLocalHook
+    hook postInstall
+fi
+
+if [ $scriptAction == 'UNINSTALL' ] ; then
+    removeLegacySymlinks
+    removeRcLocalHook
+    hook postUninstall
+fi
+
+endScript INSTALL_SERVICES

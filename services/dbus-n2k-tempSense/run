@@ -7,8 +7,10 @@ exec 2>&1
 DIR=/data/dbus-n2k-tempSense
 
 # --- Voreinstellungen -------------------------------------------------
-# Nicht hier aendern, sondern in $DIR/config - die Datei ueberlebt ein
-# Update des Treibers.
+# Nicht hier aendern, sondern in /data/setupOptions/dbus-n2k-tempSense/config.
+# Ein Paket-Update ersetzt /data/dbus-n2k-tempSense komplett, setupOptions
+# bleibt stehen. setup legt die Datei beim ersten Install aus
+# config.default an.
 #
 # Welche CAN-Schnittstellen es gibt:  ip -br link | grep can
 CHANNEL=can0
@@ -23,7 +25,13 @@ BASE_INSTANCE=60
 # Zusaetzliche Argumente, z. B. "--only 30" oder "-d" fuer mehr Log.
 EXTRA=""
 
-[ -f "$DIR/config" ] && . "$DIR/config"
+CONFIG=/data/setupOptions/dbus-n2k-tempSense/config
+if [ -f "$CONFIG" ]; then
+    . "$CONFIG"
+elif [ -f "$DIR/config" ]; then
+    # Altinstallation ohne setup
+    . "$DIR/config"
+fi
 
 exec /usr/bin/python3 "$DIR/dbus_n2k_tempsense.py" \
         --channel "$CHANNEL" \

@@ -5,9 +5,8 @@
 #   ssh root@<gx> "sh /data/dbus-n2k-tempSense/uninstall.sh"
 #
 # Raeumt auf:
-#   * den laufenden Dienst
-#   * beide Symlinks (/service und /opt/victronenergy/service)
-#   * den Eintrag in /data/rc.local
+#   * den Dienst und den Boot-Eintrag (ueber "setup uninstall")
+#   * die Konfiguration in /data/setupOptions/dbus-n2k-tempSense
 #   * die Logdateien
 #   * die Eintraege in localsettings - das ist der Teil, den man leicht
 #     vergisst: DeviceInstance, Sensornamen, Typ, Offset und die
@@ -21,33 +20,11 @@
 NAME=dbus-n2k-tempSense
 DIR=/data/$NAME
 
-echo "== Dienst anhalten =="
-svc -d "/service/$NAME" 2>/dev/null && echo "  angehalten" \
-    || echo "  lief nicht"
-sleep 2
-
-echo
-echo "== Symlinks entfernen =="
-for l in "/service/$NAME" "/opt/victronenergy/service/$NAME"; do
-    if [ -L "$l" ]; then
-        rm -f "$l"
-        echo "  $l"
-    fi
-done
-
-echo
-echo "== Eintrag aus /data/rc.local =="
-RC=/data/rc.local
-if [ -f "$RC" ] && grep -q "$NAME" "$RC"; then
-    cp "$RC" "$RC.bak"
-    # Erst den markierten Block, dann eventuelle Reste aelterer Fassungen.
-    sed "/# >>> $NAME >>>/,/# <<< $NAME <<</d" "$RC" \
-        | grep -v "$NAME" > "$RC.tmp"
-    mv "$RC.tmp" "$RC"
-    chmod +x "$RC"
-    echo "  bereinigt (Sicherung: $RC.bak)"
+echo "== Paket deinstallieren (setup uninstall) =="
+if [ -x "$DIR/setup" ]; then
+    "$DIR/setup" uninstall
 else
-    echo "  kein Eintrag gefunden"
+    echo "  $DIR/setup fehlt, uebersprungen"
 fi
 
 echo
@@ -58,6 +35,10 @@ if [ -d "/var/log/$NAME" ]; then
 else
     echo "  keine gefunden"
 fi
+
+echo
+echo "== Konfiguration =="
+rm -rf "/data/setupOptions/$NAME" && echo "  /data/setupOptions/$NAME geloescht"
 
 echo
 echo "== Eintraege in localsettings =="

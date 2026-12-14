@@ -28,7 +28,8 @@ Zwei Dinge, die die Standardseiten nicht können:
    von denen zwei gerechnet sind. Der Schalter schreibt nach localsettings,
    der Treiber nimmt den Dienst daraufhin vom Bus.
 
-   *Ohne* GUI-Erweiterung geht dasselbe über `config`:
+   *Ohne* GUI-Erweiterung geht dasselbe über die Config
+   (`/data/setupOptions/dbus-n2k-tempSense/config`):
    `EXTRA="--ignore-source 9 --ignore-source 12"`.
 
 ## Dateien

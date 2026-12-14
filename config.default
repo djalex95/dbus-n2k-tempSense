@@ -1,7 +1,8 @@
 # Einstellungen fuer dbus-n2k-tempSense.
 #
-# Diese Datei wird von service/run eingelesen und von install.sh nicht
-# angefasst - ein Update des Treibers ueberschreibt sie also nicht.
+# Diese Datei ist nur eine Vorlage. setup kopiert sie beim ersten Install
+# nach /data/setupOptions/dbus-n2k-tempSense/config - nur dort aendern,
+# ein Update des Pakets ueberschreibt diese Datei.
 #
 # Nach jeder Aenderung:  svc -t /service/dbus-n2k-tempSense
 

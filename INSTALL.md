@@ -1,53 +1,54 @@
-# Installation auf dem Cerbo
+# Installation auf einem GX-Gerät
 
-Die IP unten ist deine (`192.168.178.51`), die Schnittstelle `can8`. Der
-Ablauf ist derselbe wie bei `dbus-n2k-dimmer` — beide Treiber laufen
-nebeneinander, es muss nichts entfernt werden.
+`dbus-n2k-tempSense` ist ein Paket im SetupHelper-Format, `setup` installiert
+aber auch ohne SetupHelper. Es läuft neben `dbus-n2k-dimmer`, dort muss nichts
+geändert werden.
 
----
+## 1. Installieren
 
-## 1. Hochladen
-
-Auf deinem PC:
+**Mit venuspkg (empfohlen):** im Windows-Programm venuspkg
+(github.com/djalex95/venuspkg) den GX verbinden, `dbus-n2k-tempSense`
+auswählen, „Install / update from GitHub...“. Kommandozeile:
 
 ```powershell
-cd C:\Users\a_hae\Documents\Firmware
-scp -r dbus-n2k-tempSense root@192.168.178.51:/data/
+python venuspkg.py deploy dbus-n2k-tempSense
 ```
 
-## 2. Schnittstelle eintragen
+**Mit PackageManager** (nur mit SetupHelper und klassischer Oberfläche):
+Paketname `dbus-n2k-tempSense`, GitHub-User `djalex95`, Branch/Tag `latest`.
 
-`config` wird von `install.sh` **nicht** überschrieben — sie überlebt jedes
-Update des Treibers. Voreingestellt ist bereits `CHANNEL=can8` und
-`ADDRESS=201`. Prüfen:
+**Von Hand:** Archiv eines Tags von GitHub nach `/data/dbus-n2k-tempSense`
+entpacken, dann `/data/dbus-n2k-tempSense/setup install`.
+
+## 2. Einstellungen
+
+`setup` legt beim ersten Install `/data/setupOptions/dbus-n2k-tempSense/config`
+aus `config.default` an (oder übernimmt die `config` einer Altinstallation).
+Ein Update überschreibt sie nicht. Voreingestellt sind `CHANNEL=can8` und
+`ADDRESS=201`. In venuspkg: „Edit config...“.
 
 ```sh
-ssh root@192.168.178.51
 ip -br link | grep can
+vi /data/setupOptions/dbus-n2k-tempSense/config
+svc -t /service/dbus-n2k-tempSense
 ```
 
-## 3. Installieren
+## 3. Was setup macht
 
-```sh
-sh /data/dbus-n2k-tempSense/install.sh
-```
-
-Das Skript
-
-* bereinigt CRLF, falls von Windows kopiert,
-* prüft `dbus`, `gi.repository` und `velib_python`,
-* lässt den Selbsttest der PGN-Dekoder laufen,
-* prüft, ob `CHANNEL` existiert und UP ist,
-* **warnt, wenn `dbus-n2k-dimmer` sich dieselbe Busadresse wünscht**,
-* legt beide Symlinks an (`/opt/victronenergy/service` für dauerhaft,
-  `/service` für sofort) und den Eintrag in `/data/rc.local`, damit der
-  Dienst ein Firmware-Update übersteht.
+* bereinigt CRLF, falls von Windows kopiert
+* entfernt Reste der früheren `install.sh` (Symlinks, Zeilen in `rc.local`)
+* installiert den Dienst: mit SetupHelper über SetupHelper, ohne SetupHelper
+  selbst (Kopie nach `/opt/victronenergy/service` und `/service`, Boot-Eintrag
+  in `/data/rc.local`, der den Dienst nach einem Venus-OS-Update wieder
+  einspielt)
+* warnt, wenn `CHANNEL` fehlt oder nicht UP ist und **wenn
+  `dbus-n2k-dimmer` sich dieselbe Busadresse wünscht**
 
 ## 4. Nachsehen
 
 ```sh
 svstat /service/dbus-n2k-tempSense
-tail -F /var/log/dbus-n2k-tempSense/current
+tail -F /var/log/dbus-n2k-tempSense/current | tai64nlocal
 ```
 
 Im Log sollte innerhalb weniger Sekunden stehen:
@@ -105,12 +106,13 @@ Danach `Strg-C`, den Simulator mit `kill %1` beenden und den Dienst mit
 ## Deinstallieren
 
 ```sh
-sh /data/dbus-n2k-tempSense/uninstall.sh
+/data/dbus-n2k-tempSense/setup uninstall     # Dienst weg, Config bleibt
+sh /data/dbus-n2k-tempSense/uninstall.sh     # restlos, auch localsettings
 rm -rf /data/dbus-n2k-tempSense
 ```
 
-Das Skript hält den Dienst an, entfernt beide Symlinks, den Eintrag aus
-`/data/rc.local`, die Logdateien **und die Einträge in localsettings**.
+`uninstall.sh` entfernt Dienst, Boot-Eintrag, Config, Logdateien **und die
+Einträge in localsettings**.
 
 Der letzte Punkt ist der, den man leicht übersieht: DeviceInstance, Namen, Typ,
 Offset und die Ausblendungen liegen unter `/Settings/Devices/n2ktemp_…` und

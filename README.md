@@ -142,7 +142,9 @@ fällt, soll nicht als neues Gerät in VRM wiederkommen.
 
 ## Einstellungen
 
-Alles in `config`, danach `svc -t /service/dbus-n2k-tempSense`.
+Alles in `/data/setupOptions/dbus-n2k-tempSense/config` (beim ersten Install
+aus `config.default` angelegt, ein Update überschreibt sie nicht), danach
+`svc -t /service/dbus-n2k-tempSense`. Installation: [INSTALL.md](INSTALL.md).
 
 | Schlüssel | Vorgabe | |
 |---|---|---|
@@ -239,7 +241,7 @@ bei null an.
 ## Zwei Treiber am selben Bus
 
 Läuft `dbus-n2k-dimmer` auf demselben GX, ist zweierlei zu beachten, und
-`install.sh` prüft beides:
+`setup` warnt beim Installieren, wenn beide dieselbe Adresse wollen:
 
 * **Verschiedene Wunschadressen.** 200 für den Dimmer, 201 hier.
 * **Verschiedene NAMEs.** Beide bauen ihren NAME aus der Maschinen-ID des GX.
