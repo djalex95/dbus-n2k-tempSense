@@ -1,0 +1,36 @@
+# Einstellungen fuer dbus-n2k-tempSense.
+#
+# Diese Datei wird von service/run eingelesen und von install.sh nicht
+# angefasst - ein Update des Treibers ueberschreibt sie also nicht.
+#
+# Nach jeder Aenderung:  svc -t /service/dbus-n2k-tempSense
+
+# CAN-Schnittstelle, an der die Sensoren haengen.
+#   ip -br link | grep can
+CHANNEL=can8
+
+# Wunschadresse des Treibers auf dem NMEA-2000-Bus (0..251).
+# Bei einem Konflikt weicht er selbst auf die naechste freie aus.
+#
+# WICHTIG, wenn dbus-n2k-dimmer auf demselben GX laeuft: der benutzt 200.
+# Zwei eigene Treiber duerfen sich nicht dieselbe Adresse wuenschen.
+ADDRESS=201
+
+# Start-DeviceInstance. Nur ein Wunsch an localsettings - ist die Nummer
+# vergeben, bekommt der Sensor eine andere. dbus-n2k-dimmer faengt bei 50
+# an, hier bleibt also Luft.
+BASE_INSTANCE=60
+
+# Zusaetzliche Argumente:
+#   -d                  ausfuehrliches Log
+#   --only 30           nur diese Quelladressen auswerten
+#   --ignore-source 9   diese Temperature Source ueberspringen
+#   --with-computed     auch Taupunkt, Windchill und Hitzeindex als
+#                       eigene Sensoren anlegen (standardmaessig aus)
+#   --key-by-address    NOTBEHELF, wenn zwei Geraete sich einen NMEA-2000-
+#                       NAME teilen und deshalb nur eines auftaucht. Bindet
+#                       die Sensoren an die Busadresse. Siehe README - die
+#                       richtige Loesung ist eine eindeutige Unique Number
+#                       oder eine andere Device Instance im Sensor.
+#   --product-id 0xA162 ProductId der erzeugten Dienste
+EXTRA=""

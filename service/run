@@ -1,0 +1,32 @@
+#!/bin/sh
+# daemontools startet dieses Skript und startet es neu, wenn es endet.
+# Also nicht defensiv programmieren: lieber sauber sterben und wieder
+# hochkommen, als halb funktionsfaehig weiterlaufen.
+exec 2>&1
+
+DIR=/data/dbus-n2k-tempSense
+
+# --- Voreinstellungen -------------------------------------------------
+# Nicht hier aendern, sondern in $DIR/config - die Datei ueberlebt ein
+# Update des Treibers.
+#
+# Welche CAN-Schnittstellen es gibt:  ip -br link | grep can
+CHANNEL=can0
+
+# Wunschadresse auf dem NMEA-2000-Bus. dbus-n2k-dimmer benutzt 200,
+# darum hier 201.
+ADDRESS=201
+
+# Start-DeviceInstance, nur ein Wunsch an localsettings.
+BASE_INSTANCE=60
+
+# Zusaetzliche Argumente, z. B. "--only 30" oder "-d" fuer mehr Log.
+EXTRA=""
+
+[ -f "$DIR/config" ] && . "$DIR/config"
+
+exec /usr/bin/python3 "$DIR/dbus_n2k_tempsense.py" \
+        --channel "$CHANNEL" \
+        --address "$ADDRESS" \
+        --base-instance "$BASE_INSTANCE" \
+        $EXTRA
