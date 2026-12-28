@@ -662,6 +662,33 @@ eq(len(services()), 0, "nach langer Stille abgemeldet")
 eq(len(d.sensors), 0, "und aus der Liste geraeumt")
 
 # --------------------------------------------------------------------------
+section("Texte mit Nullzeichen")
+
+# So sendet es der LevelSense: Text, NUL, dann 0xFF. Ein NUL im Text macht
+# auf dem GX den ganzen Dienst unlesbar ("embedded null byte").
+d = new_driver()
+claim(d, 30, 0x0A0001)
+d.iface.deliver(n2k.PGN_TEMPERATURE_OLD, 30,
+                temp_old(0, n2k.TEMP_SOURCE_INSIDE, 26.0))
+settle(d)
+d.iface.deliver(n2k.PGN_PRODUCT_INFORMATION, 30,
+                struct.pack("<HH", 2100, 1) + b"".join(
+                    t.ljust(32, b"\xff") for t in (
+                        b"Simple Level Monitor\x00", b"2.3.2-rc.2\x00",
+                        b"1003A\x00", b"67536405\x00")) + b"\x01\x01")
+name = b"Tank\x00\x00vorn"
+d.iface.deliver(n2k.PGN_CONFIGURATION_INFO, 30,
+                bytes([len(name) + 2, 0x01]) + name)
+settle(d, 2.0)
+svc = list(services().values())[0]
+eq(svc["/ProductName"], "Simple Level Monitor", "Modellname ohne NUL")
+eq(svc["/FirmwareVersion"], "2.3.2-rc.2", "Firmware ohne NUL")
+eq(svc["/Serial"], "67536405", "Seriennummer ohne NUL")
+eq(svc["/CustomName"], "Tank", "Installationsname ohne NUL")
+check(not any("\x00" in v for v in svc.paths.values()
+              if isinstance(v, str)), "kein Pfad enthaelt NUL")
+
+# --------------------------------------------------------------------------
 section("Sensor meldet 'nicht verfuegbar'")
 
 # Der Knoten sendet weiter, traegt aber 0xFFFF ein. So macht es der

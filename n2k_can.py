@@ -476,8 +476,9 @@ def _str_lau(p, o):
         return None, o
     raw = p[o + 2:o + ln]
     if p[o + 1] == 0:                       # UCS-2
-        return raw[::2].decode("latin-1", "replace").strip("\x00"), o + ln
-    return raw.decode("latin-1", "replace").strip("\x00"), o + ln
+        raw = raw[::2]
+    # Auch ein NUL mitten im Text beendet ihn - der D-Bus lehnt es ab.
+    return raw.strip(b"\x00").split(b"\x00")[0].decode("latin-1", "replace"), o + ln
 
 
 def decode_product_information(p):
@@ -485,12 +486,12 @@ def decode_product_information(p):
         return None
     d = {"n2k_version": struct.unpack_from("<H", p, 0)[0],
          "product_code": struct.unpack_from("<H", p, 2)[0]}
-    # 4 Felder a 32 Byte, mit 0xFF oder Leerzeichen aufgefuellt
+    # 4 Felder a 32 Byte, mit 0xFF, 0x00 oder Leerzeichen aufgefuellt (NUL killt den D-Bus)
     fields = []
     for i in range(4):
         o = 4 + i * 32
         raw = p[o:o + 32]
-        fields.append(raw.split(b"\xff")[0].decode("latin-1", "replace").strip())
+        fields.append(raw.split(b"\xff")[0].split(b"\x00")[0].decode("latin-1", "replace").strip())
     d["model_id"], d["sw_version"], d["model_version"], d["serial"] = fields
     return d
 
