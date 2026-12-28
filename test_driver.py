@@ -662,6 +662,98 @@ eq(len(services()), 0, "nach langer Stille abgemeldet")
 eq(len(d.sensors), 0, "und aus der Liste geraeumt")
 
 # --------------------------------------------------------------------------
+section("Sensor meldet 'nicht verfuegbar'")
+
+# Der Knoten sendet weiter, traegt aber 0xFFFF ein. So macht es der
+# Fuellstandsensor ab Firmware 2.3.2, wenn sein Messsensor ausfaellt.
+OLD_NA = bytes([0xFF, 0, n2k.TEMP_SOURCE_INSIDE]) + b"\xff" * 5
+EXT_NA = bytes([0xFF, 0, n2k.TEMP_SOURCE_INSIDE]) + b"\xff" * 5
+
+
+def feed(d, pgn, payload, seconds, step=2.5):
+    """Dieselbe Nachricht im Takt des Sensors senden."""
+    done = 0.0
+    while done < seconds:
+        d.iface.deliver(pgn, 30, payload)
+        settle(d, step, step)
+        done += step
+
+
+for pgn, valid, missing in (
+        (n2k.PGN_TEMPERATURE_OLD, temp_old, OLD_NA),
+        (n2k.PGN_TEMPERATURE_EXT, temp_ext, EXT_NA)):
+    d = new_driver()
+    claim(d, 30, 0x0A0001)
+    feed(d, pgn, valid(0, n2k.TEMP_SOURCE_INSIDE, 26.0), 10.0)
+    svc = list(services().values())[0]
+    close(svc["/Temperature"], 26.0, "%d: gueltiger Wert" % pgn)
+    eq(svc["/Status"], drv.STATUS_OK, "%d: Status Ok" % pgn)
+
+    feed(d, pgn, missing, 5.0)
+    check(svc["/Temperature"] is None, "%d: Wert verschwindet" % pgn)
+    eq(svc["/Status"], drv.STATUS_UNKNOWN, "%d: Status unbekannt" % pgn)
+    eq(svc["/Connected"], 1, "%d: Knoten bleibt verbunden" % pgn)
+
+    # Offset aus der Oberflaeche darf keinen Wert erfinden
+    svc.write("/Offset", 2.0)
+    feed(d, pgn, missing, drv.STALE_SECONDS + 10.0)
+    check(svc["/Temperature"] is None, "%d: bleibt leer" % pgn)
+    eq(svc["/Connected"], 1, "%d: weiterhin verbunden" % pgn)
+    eq(len(services()), 1, "%d: Dienst bleibt stehen" % pgn)
+
+    # Danach ganz stumm, dann wieder da - weiter ohne Wert
+    settle(d, drv.STALE_SECONDS + 5.0, step=5.0)
+    eq(svc["/Connected"], 0, "%d: stumm" % pgn)
+    feed(d, pgn, missing, 5.0)
+    eq(svc["/Connected"], 1, "%d: wieder verbunden" % pgn)
+    eq(svc["/Status"], drv.STATUS_UNKNOWN, "%d: aber ohne Wert" % pgn)
+
+    feed(d, pgn, valid(0, n2k.TEMP_SOURCE_INSIDE, 25.0), 5.0)
+    close(svc["/Temperature"], 27.0, "%d: neuer Wert mit Offset" % pgn)
+    eq(svc["/Status"], drv.STATUS_OK, "%d: Status wieder Ok" % pgn)
+
+# Von Anfang an defekt
+d = new_driver()
+claim(d, 30, 0x0A0001)
+feed(d, n2k.PGN_TEMPERATURE_OLD, OLD_NA, 10.0)
+svc = list(services().values())[0]
+check(svc["/Temperature"] is None, "Start ohne Wert: leer")
+eq(svc["/Status"], drv.STATUS_UNKNOWN, "Start ohne Wert: Status unbekannt")
+
+# 130311 nur fuer die Feuchte: seine leere Temperatur loescht nichts
+d = new_driver()
+claim(d, 30, 0x0A0001)
+env = bytes([0, n2k.TEMP_SOURCE_INSIDE]) + b"\xff\xff" + \
+    struct.pack("<h", int(50 / 0.004)) + b"\xff\xff"
+for _ in range(4):
+    d.iface.deliver(n2k.PGN_TEMPERATURE_OLD, 30,
+                    temp_old(0, n2k.TEMP_SOURCE_INSIDE, 21.0))
+    d.iface.deliver(n2k.PGN_ENV_PARAMETERS, 30, env)
+    settle(d, 2.0)
+svc = list(services().values())[0]
+close(svc["/Temperature"], 21.0, "130311 ohne Temperatur loescht nicht")
+close(svc["/Humidity"], 50.0, "Feuchte kommt trotzdem an")
+eq(svc["/Status"], drv.STATUS_OK, "Status Ok")
+
+# 130316 ohne Wert, 130312 mit: der gueltige Wert zaehlt
+d = new_driver()
+claim(d, 30, 0x0A0001)
+for _ in range(4):
+    d.iface.deliver(n2k.PGN_TEMPERATURE_EXT, 30, EXT_NA)
+    d.iface.deliver(n2k.PGN_TEMPERATURE_OLD, 30,
+                    temp_old(0, n2k.TEMP_SOURCE_INSIDE, 19.0))
+    settle(d, 2.0)
+svc = list(services().values())[0]
+close(svc["/Temperature"], 19.0, "130312 springt ein")
+eq(len(services()), 1, "ein Dienst")
+d.iface.deliver(n2k.PGN_TEMPERATURE_EXT, 30,
+                temp_ext(0, n2k.TEMP_SOURCE_INSIDE, 19.5))
+d.iface.deliver(n2k.PGN_TEMPERATURE_OLD, 30,
+                temp_old(0, n2k.TEMP_SOURCE_INSIDE, 19.0))
+settle(d, 2.0)
+close(svc["/Temperature"], 19.5, "danach hat 130316 wieder Vorrang")
+
+# --------------------------------------------------------------------------
 section("Knoten wechselt die Busadresse")
 
 d = new_driver()

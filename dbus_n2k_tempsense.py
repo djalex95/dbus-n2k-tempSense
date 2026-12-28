@@ -66,7 +66,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-tempSense")
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 # Die Product ID, die Venus OS selbst fuer einen generischen
 # Temperatureingang benutzt (dbus-adc). Damit loesen beide Oberflaechen
@@ -75,8 +75,9 @@ VERSION = "1.2"
 PRODUCT_ID = 0xA162
 
 # /Status einer temperature: 0 Ok | 1 nicht verbunden | 2 Kurzschluss
-# | 3 verpolt | 4 unbekannt. Ein NMEA-2000-Sensor meldet keinen
-# Fehlerzustand - entweder es kommen Daten oder eben nicht.
+# | 3 verpolt | 4 unbekannt. NMEA 2000 kennt keinen genaueren Grund:
+# entweder kommt ein Wert, oder der Knoten meldet "nicht verfuegbar"
+# (0xFFFF), oder es kommt gar nichts. Die letzten beiden sind 4.
 STATUS_OK      = 0
 STATUS_UNKNOWN = 4
 
@@ -530,7 +531,20 @@ class TempSensor(object):
         """Eine dekodierte Messung einarbeiten."""
         self.last_data = time.monotonic()
 
-        if "temperature" in d and d["temperature"] is not None:
+        if "temperature" in d and d["temperature"] is None:
+            # "Nicht verfuegbar": der Knoten lebt, sein Fuehler nicht. Der
+            # letzte Wert muss weg, sonst bliebe er fuer immer stehen -
+            # das Telegramm haelt den Sensor ja aktuell. Nur die PGN, die
+            # den Wert liefert, darf ihn loeschen: manche Knoten senden
+            # daneben 130311 und lassen dort die Temperatur leer.
+            if d["pgn"] == self.pgn and self.temperature is not None:
+                self.temperature = None
+                self.dirty = True
+                log.info("%s: Sensor meldet keinen gueltigen Wert",
+                         self.settings_id)
+        elif "temperature" in d:
+            if self.temperature is None and self.service is not None:
+                log.info("%s: gueltiger Wert", self.settings_id)
             self.temperature = d["temperature"]
             if d["pgn"] != self.pgn:
                 self.pgn = d["pgn"]
@@ -558,9 +572,11 @@ class TempSensor(object):
         if stale != self.stale:
             self.stale = stale
             self.service["/Connected"] = 0 if stale else 1
-            self.service["/Status"] = STATUS_UNKNOWN if stale else STATUS_OK
             log.info("%s: %s", self.settings_id,
                      "keine Daten mehr" if stale else "wieder da")
+
+        self.service["/Status"] = (
+            STATUS_UNKNOWN if stale or self.temperature is None else STATUS_OK)
 
         if stale:
             # Leer statt eingefroren. Ein Wert von gestern, der aussieht
@@ -570,9 +586,9 @@ class TempSensor(object):
             self.service["/Pressure"] = None
             return
 
-        if self.temperature is not None:
-            self.service["/Temperature"] = round(
-                self.temperature * self.scale + self.offset, 2)
+        self.service["/Temperature"] = (
+            None if self.temperature is None else
+            round(self.temperature * self.scale + self.offset, 2))
         self.service["/Humidity"] = self.humidity
         self.service["/Pressure"] = self.pressure
 
@@ -867,10 +883,12 @@ class Driver(object):
                 self.sensors[key] = sensor
                 log.info("neue Messstelle: %s (PGN %d)", sensor.describe(), pgn)
             elif sensor.pgn == n2k.PGN_TEMPERATURE_EXT and \
-                    pgn == n2k.PGN_TEMPERATURE_OLD:
+                    pgn == n2k.PGN_TEMPERATURE_OLD and \
+                    sensor.temperature is not None:
                 # Der Knoten sendet dieselbe Messung in beiden Formaten.
                 # 130316 hat Vorrang - feiner aufgeloest und ohne die
-                # Bereichsgrenze bei rund 382 °C.
+                # Bereichsgrenze bei rund 382 °C. Nur wenn sie keinen
+                # gueltigen Wert traegt, darf 130312 einspringen.
                 continue
 
             sensor.update(d)

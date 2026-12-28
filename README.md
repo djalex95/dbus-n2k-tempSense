@@ -101,7 +101,7 @@ es nichts Passenderes als „generisch".
 com.victronenergy.temperature.n2k_can8_4096AA009A4A0001_0_3
   /Temperature          62.3        °C, nach Offset und Skalierung
   /TemperatureType      3           schreibbar
-  /Status               0           0 = Ok, 4 = keine Daten
+  /Status               0           0 = Ok, 4 = keine Daten oder kein gültiger Wert
   /Offset               0.0         schreibbar
   /Scale                1.0         schreibbar
   /Humidity             55.0        nur wenn der Sensor sie sendet
@@ -130,11 +130,14 @@ Neustart und steckt in einem Backup des GX. Nicht in einer eigenen Datei.
 
 ## Wenn ein Sensor ausfällt
 
-Zwei Stufen, mit Absicht getrennt:
+Mit Absicht getrennt:
 
 * Nach **60 s** ohne Daten: `/Connected` = 0, `/Status` = 4, Messwerte leer.
   Ein Wert von gestern, der aussieht wie einer von jetzt, ist schlimmer als
   gar keiner.
+* Meldet der Sensor selbst „nicht verfügbar“ (ab Treiber 1.3): `/Temperature` sofort leer,
+  `/Status` = 4, `/Connected` bleibt 1. So meldet der LevelSense-Füllstandsensor ab
+  Firmware 2.3.2 einen Ausfall seines Messsensors.
 * Nach **15 min**: der Dienst verschwindet ganz.
 
 Der große Abstand ist der Punkt. Ein Sensor, der beim Ablegen kurz vom Strom
