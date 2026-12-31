@@ -10,7 +10,11 @@
 #
 #   * SetupHelper installed (/data/SetupHelper): standard SetupHelper
 #     package. PackageManager (classic GUI) can install, update and
-#     reinstall it after a Venus OS update.
+#     reinstall it after a Venus OS update. It ignores some package names,
+#     though (everything with "-temp", "-test", "-main", ... in it, see
+#     rejectStrings in PackageManager.py). So the boot hook described below
+#     is set here as well: when PackageManager is done and the package is
+#     still missing, "setup boot" installs it.
 #
 #   * no SetupHelper: the script installs the services itself and adds a
 #     block to /data/rc.local that runs "setup boot" at every start. After
@@ -34,6 +38,8 @@ pkConfigFile="$pkOptionsDir/config"
 pkRcLocal=/data/rc.local
 pkVenusServiceDir=/opt/victronenergy/service
 pkVersionFile="/etc/venus/installedVersion-$pkName"
+# set at boot, removed by PackageManager when it has queued its installs
+pkReinstallFlag=/etc/venus/REINSTALL_PACKAGES
 
 say () { echo "$pkName: $*"; [ -n "$pkLog" ] && echo "$(date '+%F %T') $*" >> "$pkLog"; }
 
@@ -98,6 +104,37 @@ removeLegacySymlinks ()
     done
 }
 
+# The hook goes right below the first line: an "exit 0" at the end of an
+# existing rc.local must not keep it from running.
+addRcLocalHook ()
+{
+    removeRcLocalHook
+    if [ ! -f "$pkRcLocal" ] || ! grep -q '[^[:space:]]' "$pkRcLocal"; then
+        echo "#!/bin/sh" > "$pkRcLocal"
+    fi
+    {
+        if head -n 1 "$pkRcLocal" | grep -q '^#!'; then
+            head -n 1 "$pkRcLocal"
+        else
+            echo "#!/bin/sh"
+        fi
+        cat << EOF
+# >>> $pkName >>>
+# reinstalls $pkName after a Venus OS update (written by /data/$pkName/setup)
+[ -x /data/$pkName/setup ] && /data/$pkName/setup boot > /dev/null 2>&1
+# <<< $pkName <<<
+EOF
+        if head -n 1 "$pkRcLocal" | grep -q '^#!'; then
+            tail -n +2 "$pkRcLocal"
+        else
+            cat "$pkRcLocal"
+        fi
+    } > "$pkRcLocal.tmp"
+    mv "$pkRcLocal.tmp" "$pkRcLocal"
+    chmod +x "$pkRcLocal"
+    say "boot hook added to $pkRcLocal"
+}
+
 # ---------------------------------------------------------------- standalone
 
 # the root file system (/opt) is read-only on most GX devices
@@ -149,21 +186,6 @@ standaloneRemoveServices ()
         rm -rf "$pkVenusServiceDir/$svc"
         say "service $svc removed"
     done
-}
-
-addRcLocalHook ()
-{
-    removeRcLocalHook
-    [ -f "$pkRcLocal" ] || echo "#!/bin/sh" > "$pkRcLocal"
-    chmod +x "$pkRcLocal"
-    cat >> "$pkRcLocal" << EOF
-
-# >>> $pkName >>>
-# reinstalls $pkName after a Venus OS update (written by /data/$pkName/setup)
-[ -x /data/$pkName/setup ] && /data/$pkName/setup boot > /dev/null 2>&1
-# <<< $pkName <<<
-EOF
-    say "boot hook added to $pkRcLocal"
 }
 
 standaloneInstall ()
@@ -219,11 +241,50 @@ fi
 
 # ---------------------------------------------------------------- SetupHelper
 
-# "boot" comes from a standalone hook written before SetupHelper was
-# installed; SetupHelper takes over from here
-if [ "$1" == "boot" ]; then
-    exit 0
-fi
+# missing after a Venus OS update, and not removed on purpose
+missingAfterUpdate ()
+{
+    [ -x "$pkDir/setup" ] && [ ! -f "$pkVersionFile" ] \
+        && [ ! -f "$pkOptionsDir/DO_NOT_AUTO_INSTALL" ]
+}
+
+# PackageManager removes its flag before the queued installs are through,
+# and may reboot right after the last one (then the next boot gets here
+# again). So wait until neither the flag nor a running setup has been seen
+# for 30 s, but not longer than 15 min.
+waitForPackageManager ()
+{
+    local quiet=0 waited=0
+    while [ $quiet -lt 30 ] && [ $waited -lt 900 ]; do
+        sleep 5
+        waited=$((waited + 5))
+        if [ -f "$pkReinstallFlag" ] \
+           || pgrep -f '/data/[^/ ]*/setup [a-z]*install' > /dev/null 2>&1; then
+            quiet=0
+        else
+            quiet=$((quiet + 5))
+        fi
+    done
+}
+
+case "$1" in
+    boot)
+        # called from rc.local: must not hold up the boot
+        if missingAfterUpdate; then
+            setsid "$pkDir/setup" bootWait < /dev/null > /dev/null 2>&1 &
+        fi
+        exit 0 ;;
+    bootWait)
+        waitForPackageManager
+        missingAfterUpdate || exit 0
+        pkLog="/data/log/$pkName-setup.log"
+        mkdir -p /data/log
+        say "not reinstalled by PackageManager, installing now"
+        "$pkDir/setup" install auto deferReboot deferGuiRestart
+        rc=$?
+        say "setup install ended with code $rc"
+        exit $rc ;;
+esac
 
 #### following line incorporates helper resources into this script
 source "/data/SetupHelper/HelperResources/IncludeHelpers"
@@ -237,7 +298,7 @@ if [ $scriptAction == 'INSTALL' ] ; then
     hook preInstall
     prepareFiles
     removeLegacySymlinks
-    removeRcLocalHook
+    addRcLocalHook
     hook postInstall
 fi
 

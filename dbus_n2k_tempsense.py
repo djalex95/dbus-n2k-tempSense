@@ -66,7 +66,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-tempSense")
 
-VERSION = "1.3"
+VERSION = "1.4"
 
 # Die Product ID, die Venus OS selbst fuer einen generischen
 # Temperatureingang benutzt (dbus-adc). Damit loesen beide Oberflaechen

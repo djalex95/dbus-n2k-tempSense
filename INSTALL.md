@@ -38,11 +38,23 @@ svc -t /service/dbus-n2k-tempSense
 * bereinigt CRLF, falls von Windows kopiert
 * entfernt Reste der früheren `install.sh` (Symlinks, Zeilen in `rc.local`)
 * installiert den Dienst: mit SetupHelper über SetupHelper, ohne SetupHelper
-  selbst (Kopie nach `/opt/victronenergy/service` und `/service`, Boot-Eintrag
-  in `/data/rc.local`, der den Dienst nach einem Venus-OS-Update wieder
-  einspielt)
+  selbst (Kopie nach `/opt/victronenergy/service` und `/service`)
+* trägt sich in `/data/rc.local` ein, damit der Dienst nach einem
+  Venus-OS-Update wiederkommt
 * warnt, wenn `CHANNEL` fehlt oder nicht UP ist und **wenn
   `dbus-n2k-dimmer` sich dieselbe Busadresse wünscht**
+
+### Nach einem Venus-OS-Update
+
+Ein Update ersetzt alles außerhalb von `/data`, der Dienst muss danach neu
+installiert werden. Das geschieht beim ersten Start von selbst. Mit SetupHelper
+wartet `setup` erst, bis PackageManager mit seinen Paketen fertig ist, es kann
+also ein paar Minuten dauern. Was dabei passiert ist, steht in
+`/data/log/dbus-n2k-tempSense-setup.log`.
+
+Bis Version 1.3 fehlte der Treiber mit SetupHelper nach jedem Update:
+PackageManager übergeht Pakete mit `-temp` im Namen. Wer davon betroffen ist,
+installiert einmal 1.4 oder neuer.
 
 ## 4. Nachsehen
 

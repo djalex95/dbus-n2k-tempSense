@@ -270,6 +270,7 @@ Ohne CAN, ohne D-Bus, ohne Venus OS:
 ```sh
 python3 test_n2k_can.py     # PGN-Dekoder, Fast Packet, NAME
 python3 test_driver.py      # Treiberlogik gegen Attrappen
+python3 test_setup.py       # setup: Installation, Venus-OS-Update (braucht bash)
 ```
 
 `test_driver.py` prüft genau das, was am Schreibtisch nicht auffällt und auf
